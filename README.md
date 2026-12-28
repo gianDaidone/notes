@@ -52,5 +52,16 @@ aggiunge ciò che manca e non sovrascrive nulla. Per ora solo su Android.
 Le copie automatiche di Android (cloud e passaggio fra telefoni) sono
 disattivate.
 
-La build release usa la firma di debug: prima di pubblicare va configurata una
-chiave propria in `android/app/build.gradle.kts`.
+## Firma
+
+La build release usa la chiave indicata in `android/key.properties`, che non è in
+git:
+
+```
+storeFile=percorso/della/chiave.jks
+storePassword=...
+keyAlias=securevault
+keyPassword=...
+```
+
+Senza questo file l'APK release non viene firmato e non si può installare.
