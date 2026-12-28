@@ -18,7 +18,7 @@ bool get backupSupported => defaultTargetPlatform == TargetPlatform.android;
 Future<void> createBackup(BuildContext context) async {
   final AppScope(:auth, :vault) = AppScope.of(context);
   if (!auth.hasRecoveryCode) {
-    final go = await _confirm(
+    final go = await confirmAction(
       context,
       title: 'Prima serve il codice',
       message:
@@ -33,7 +33,7 @@ Future<void> createBackup(BuildContext context) async {
     );
     if (!(saved ?? false) || !context.mounted) return;
   }
-  final go = await _confirm(
+  final go = await confirmAction(
     context,
     title: 'Crea un backup',
     message:
@@ -86,31 +86,6 @@ Future<void> restoreBackup(BuildContext context) async {
     MaterialPageRoute<void>(builder: (_) => RestoreScreen(file: file)),
   );
 }
-
-Future<bool> _confirm(
-  BuildContext context, {
-  required String title,
-  required String message,
-  required String action,
-}) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Annulla'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(action),
-          ),
-        ],
-      ),
-    ) ??
-    false;
 
 /// Chiede il codice e aggiunge all'archivio il contenuto di [file].
 class RestoreScreen extends StatefulWidget {

@@ -50,6 +50,26 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
 
+        val updates = MethodChannel(messenger, "securevault/updater")
+        val updater = AppUpdater(this, updates)
+        updates.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "version" -> result.success(updater.version())
+                "canInstall" -> result.success(updater.canInstall())
+                "openInstallSettings" -> {
+                    updater.openInstallSettings()
+                    result.success(null)
+                }
+                "install" -> updater.install(
+                    call.argument<String>("url")!!,
+                    call.argument<String>("sha256")!!,
+                    call.argument<Number>("size")!!.toLong(),
+                    result,
+                )
+                else -> result.notImplemented()
+            }
+        }
+
         val clipboard = SensitiveClipboard(applicationContext)
         MethodChannel(messenger, "securevault/clipboard").setMethodCallHandler { call, result ->
             when (call.method) {

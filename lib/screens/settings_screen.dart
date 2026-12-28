@@ -4,6 +4,7 @@ import '../core/theme.dart';
 import '../state/app_scope.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/group.dart';
+import '../widgets/update_tile.dart';
 import 'backup_actions.dart';
 import 'change_pin_screen.dart';
 import 'recovery_code_screen.dart';
@@ -155,6 +156,9 @@ class _SettingsScreenState extends State<SettingsScreen>
               ),
             ],
           ),
+          const SizedBox(height: 16),
+          const GroupTitle('App'),
+          const Group(children: [UpdateTile()]),
         ],
       ],
     ),

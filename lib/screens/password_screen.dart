@@ -1,12 +1,15 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_quill/flutter_quill.dart';
 
 import '../core/theme.dart';
-import '../core/validators.dart';
 import '../data/models.dart';
 import '../state/app_scope.dart';
 import '../state/secret_clipboard.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/group.dart';
+import '../widgets/note_editor.dart';
 
 /// Creazione e modifica di una password.
 class PasswordScreen extends StatefulWidget {
@@ -28,9 +31,13 @@ class _PasswordScreenState extends State<PasswordScreen> {
   final _siteName = TextEditingController();
   final _username = TextEditingController();
   final _password = TextEditingController();
+  final _note = QuillController.basic();
+  final _noteFocus = FocusNode();
+  final _scroll = ScrollController();
   late String? _folderId = widget.folderId;
   List<Folder> _folders = const [];
-  EntryErrors _errors = (siteName: null, username: null, password: null);
+  String? _siteError;
+  late String _saved = _snapshot();
   bool _loading = true;
   bool _missing = false;
   bool _saving = false;
@@ -49,6 +56,9 @@ class _PasswordScreenState extends State<PasswordScreen> {
     _siteName.dispose();
     _username.dispose();
     _password.dispose();
+    _note.dispose();
+    _noteFocus.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -65,22 +75,55 @@ class _PasswordScreenState extends State<PasswordScreen> {
         _username.text = entry.username;
         _password.text = entry.password;
         _folderId = entry.folderId;
+        _note.document = switch (entry.note) {
+          null => Document(),
+          (text: _, delta: final delta?) => Document.fromJson(delta),
+          (:final text, delta: null) => Document()..insert(0, text),
+        };
       }
+      _saved = _snapshot();
     });
   }
 
+  /// Contenuto attuale, per sapere se uscendo si perderebbe qualcosa.
+  String _snapshot() => jsonEncode([
+    _siteName.text,
+    _username.text,
+    _password.text,
+    _folderId,
+    _note.document.toDelta().toJson(),
+  ]);
+
+  Future<void> _confirmExit() async {
+    if (_saving) return;
+    if (_snapshot() != _saved) {
+      final discard = await confirmDelete(
+        context,
+        title: 'Uscire senza salvare?',
+        message: 'Le modifiche a questa password andranno perse.',
+        action: 'Esci',
+      );
+      if (!discard || !mounted) return;
+    }
+    Navigator.pop(context);
+  }
+
   Future<void> _save() async {
-    final errors = validateEntry(
-      siteName: _siteName.text,
-      username: _username.text,
-      password: _password.text,
-    );
-    setState(() => _errors = errors);
-    if (errors != (siteName: null, username: null, password: null)) return;
+    // Solo il sito è obbligatorio.
+    final missing = _siteName.text.trim().isEmpty;
+    setState(() => _siteError = missing ? 'Nome sito obbligatorio' : null);
+    if (missing) {
+      _scroll.jumpTo(0);
+      return;
+    }
+    final noteText = _note.document.toPlainText().trim();
     final item = (
       siteName: _siteName.text,
       username: _username.text,
       password: _password.text,
+      note: noteText.isEmpty
+          ? null
+          : (text: noteText, delta: _note.document.toDelta().toJson()),
     );
     await _run(
       () => _isEdit
@@ -134,30 +177,53 @@ class _PasswordScreenState extends State<PasswordScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(_isEdit ? 'Password' : 'Nuova password'),
-      actions: [
-        if (_isEdit && !_loading && !_missing)
-          IconButton(
-            tooltip: 'Elimina',
-            onPressed: _saving ? null : _delete,
-            icon: const Icon(Icons.delete_outline_rounded),
-          ),
-        const SizedBox(width: 4),
-      ],
+  Widget build(BuildContext context) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) _confirmExit();
+    },
+    child: Scaffold(
+      appBar: AppBar(
+        title: Text(_isEdit ? 'Password' : 'Nuova password'),
+        actions: [
+          if (_isEdit && !_loading && !_missing)
+            IconButton(
+              tooltip: 'Elimina',
+              onPressed: _saving ? null : _delete,
+              icon: const Icon(Icons.delete_outline_rounded),
+            ),
+          const SizedBox(width: 4),
+        ],
+      ),
+      body: _loading
+          ? const SizedBox.shrink()
+          : _missing
+          ? const Center(child: Text('Questa password non esiste più.'))
+          : SafeArea(
+              bottom: false,
+              child: Column(
+                children: [
+                  Expanded(child: _form(context)),
+                  // La formattazione serve solo mentre si scrive la nota.
+                  ListenableBuilder(
+                    listenable: _noteFocus,
+                    builder: (context, _) => _noteFocus.hasFocus
+                        ? FormatBar(controller: _note, withTitle: false)
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ),
+            ),
     ),
-    body: _loading
-        ? const SizedBox.shrink()
-        : _missing
-        ? const Center(child: Text('Questa password non esiste più.'))
-        : SafeArea(child: _form(context)),
   );
 
   Widget _form(BuildContext context) {
     final folder = _folders.where((f) => f.id == _folderId).firstOrNull;
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(pagePadding),
+      controller: _scroll,
+      padding:
+          const EdgeInsets.all(pagePadding) +
+          EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -166,21 +232,19 @@ class _PasswordScreenState extends State<PasswordScreen> {
               _Field(
                 controller: _siteName,
                 label: 'Nome del sito',
-                error: _errors.siteName,
+                error: _siteError,
                 capitalization: TextCapitalization.sentences,
                 autofocus: !_isEdit,
               ),
               _Field(
                 controller: _username,
                 label: 'Username o email',
-                error: _errors.username,
                 keyboardType: TextInputType.emailAddress,
                 isPrivate: true,
               ),
               _Field(
                 controller: _password,
                 label: 'Password',
-                error: _errors.password,
                 keyboardType: _visible ? TextInputType.visiblePassword : null,
                 obscure: !_visible,
                 isPrivate: true,
@@ -207,6 +271,36 @@ class _PasswordScreenState extends State<PasswordScreen> {
                 ],
               ),
             ],
+          ),
+          const SizedBox(height: 16),
+          Segment(
+            onTap: _noteFocus.requestFocus,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Note',
+                    style: context.text.bodySmall!.copyWith(
+                      color: context.colors.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  QuillEditor(
+                    controller: _note,
+                    focusNode: _noteFocus,
+                    scrollController: _scroll,
+                    config: QuillEditorConfig(
+                      scrollable: false,
+                      minHeight: 72,
+                      placeholder: 'Scrivi quello che vuoi',
+                      customStyles: noteStyles(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
           const SizedBox(height: 16),
           Segment(

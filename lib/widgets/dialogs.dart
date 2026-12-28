@@ -9,11 +9,37 @@ void showSnack(BuildContext context, String message) =>
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
 
-/// Restituisce true se l'utente conferma l'eliminazione.
+Future<bool> confirmAction(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String action,
+}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Annulla'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
+/// Restituisce true se l'utente conferma un'azione che fa perdere dati.
 Future<bool> confirmDelete(
   BuildContext context, {
   required String title,
   required String message,
+  String action = 'Elimina',
 }) async =>
     await showDialog<bool>(
       context: context,
@@ -28,7 +54,7 @@ Future<bool> confirmDelete(
           TextButton(
             style: TextButton.styleFrom(foregroundColor: context.colors.error),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Elimina'),
+            child: Text(action),
           ),
         ],
       ),

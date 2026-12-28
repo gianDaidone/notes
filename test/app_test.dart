@@ -173,9 +173,12 @@ void main() {
     await tap(tester, find.byTooltip('Aggiungi'));
     await tap(tester, find.text('Più password insieme'));
 
-    await tester.enterText(find.byType(TextField), 'A\nb');
+    await tester.enterText(find.byType(TextField), 'A\n\n\nuna\nnota');
     await tester.pump();
-    expect(find.text('Da correggere'), findsOneWidget);
+    expect(
+      find.text('Senza username, senza password\nNota: una nota'),
+      findsOneWidget,
+    );
     await tester.enterText(
       find.byType(TextField),
       ' Google \nmario\np1\n\nNetflix\nluigi\np2',
@@ -192,6 +195,59 @@ void main() {
     expect(find.text('Google'), findsNothing);
     await tester.enterText(find.byType(TextField), 'nulla');
     await waitFor(tester, find.text('Nessun risultato'));
+  });
+
+  testWidgets('nota formattata dentro una password', (tester) async {
+    await start(tester);
+    await setup(tester);
+    await waitFor(tester, find.text('Inizia da una cartella'));
+    await addFolder(tester, 'Lavoro');
+    await tap(tester, find.text('Lavoro'));
+    await tap(tester, find.byTooltip('Aggiungi'));
+    await tap(tester, find.text('Password'));
+    await tester.enterText(find.byType(TextField).at(0), 'Banca');
+    expect(find.byTooltip('Grassetto'), findsNothing);
+
+    await tap(tester, find.byType(QuillEditor));
+    expect(find.byTooltip('Grassetto'), findsOneWidget);
+    expect(find.byTooltip('Titolo'), findsNothing);
+    tester
+        .widget<QuillEditor>(find.byType(QuillEditor))
+        .controller
+        .replaceText(
+          0,
+          0,
+          'codice cliente',
+          const TextSelection(baseOffset: 0, extentOffset: 14),
+        );
+    await tester.pump();
+    await tap(tester, find.byTooltip('Grassetto'));
+
+    // Uscendo senza salvare si viene avvisati.
+    await tap(tester, find.byType(BackButton));
+    expect(find.text('Uscire senza salvare?'), findsOneWidget);
+    await tap(tester, find.text('Annulla'));
+    await tester.ensureVisible(find.text('Salva password'));
+    await tap(tester, find.text('Salva password'));
+    await waitFor(tester, find.text('Banca'));
+    expect(find.textContaining('codice cliente'), findsNothing);
+    final saved = (await tester.runAsync(vault.entries))!.single;
+    expect(saved.note!.text, 'codice cliente');
+    expect(saved.note!.delta.toString(), contains('bold: true'));
+
+    // Riaperta senza modifiche si chiude subito.
+    await tap(tester, find.text('Banca'));
+    expect(
+      tester
+          .widget<QuillEditor>(find.byType(QuillEditor))
+          .controller
+          .document
+          .toPlainText(),
+      'codice cliente\n',
+    );
+    await tap(tester, find.byType(BackButton));
+    expect(find.text('Uscire senza salvare?'), findsNothing);
+    expect(find.text('Salva modifiche'), findsNothing);
   });
 
   testWidgets('la nota si salva uscendo e quando si passa ad altre app', (
@@ -378,7 +434,12 @@ void main() {
     final work = (await tester.runAsync(vault.folders))!.single;
     await tester.runAsync(
       () => vault.addEntries([
-        (siteName: 'Google', username: 'mario', password: 'segreta'),
+        (
+          siteName: 'Google',
+          username: 'mario',
+          password: 'segreta',
+          note: null,
+        ),
       ], work.id),
     );
 

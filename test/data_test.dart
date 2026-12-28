@@ -37,7 +37,7 @@ void main() {
 
     Future<void> add(String site, Folder f, {String user = 'u'}) =>
         vault.addEntries([
-          (siteName: site, username: user, password: 'pw-$site'),
+          (siteName: site, username: user, password: 'pw-$site', note: null),
         ], f.id);
 
     Note note(String id, {String text = '', String? folderId, int at = 1}) =>
@@ -84,6 +84,7 @@ void main() {
         siteName: 'Google',
         username: 'u',
         password: 'nuova',
+        note: null,
       ), work.id);
       expect(await vault.importContent(content), (passwords: 1, notes: 0));
       expect((await vault.entries()).map((e) => e.password).toSet(), {
@@ -128,7 +129,7 @@ void main() {
         expect(() => checkBackup(bad), problem(BackupProblem.notABackup));
       }
       expect(
-        () => checkBackup(file.replaceFirst('"version":1', '"version":2')),
+        () => checkBackup(file.replaceFirst('"version":2', '"version":3')),
         problem(BackupProblem.newerVersion),
       );
       final json = jsonDecode(file) as Map<String, dynamic>;
@@ -168,6 +169,7 @@ void main() {
         siteName: ' Zoom ',
         username: 'v',
         password: ' nuova ',
+        note: null,
       ), home.id);
       final entry = (await vault.entry(id))!;
       expect(
@@ -176,6 +178,58 @@ void main() {
       );
       await vault.deleteEntry(id);
       expect(await vault.entry(id), isNull);
+    });
+
+    test('password senza username e password, con nota cifrata', () async {
+      final f = await folder('A');
+      final delta = [
+        {
+          'insert': 'domanda',
+          'attributes': {'bold': true},
+        },
+        {'insert': ' gatto\n'},
+      ];
+      await vault.addEntries([
+        (
+          siteName: 'Banca',
+          username: '',
+          password: '',
+          note: (text: 'domanda gatto', delta: delta),
+        ),
+      ], f.id);
+      final entry = (await vault.entries()).single;
+      expect((entry.username, entry.password), ('', ''));
+      expect(entry.note!.text, 'domanda gatto');
+      expect(entry.note!.delta, delta);
+      expect(await vault.entries(query: 'gatto'), isEmpty);
+      expect(await vault.allNotes(), isEmpty);
+      final content = await vault.exportContent();
+
+      await vault.updateEntry(entry.id, (
+        siteName: 'Banca',
+        username: '',
+        password: '',
+        note: null,
+      ), f.id);
+      expect((await vault.entry(entry.id))!.note, isNull);
+
+      // La nota tolta si recupera dal backup, una volta sola.
+      expect(await vault.importContent(content), (passwords: 1, notes: 0));
+      expect(await vault.importContent(content), (passwords: 0, notes: 0));
+
+      // Backup della versione 1, senza note: qui non manca nulla.
+      final old = {
+        ...content,
+        'entries': [
+          for (final e in content['entries'] as List)
+            {...e as Map<String, dynamic>}..remove('note'),
+        ],
+      };
+      expect(await vault.importContent(old), (passwords: 0, notes: 0));
+
+      await vault.deleteFolder(f.id);
+      expect(await vault.importContent(old), (passwords: 1, notes: 0));
+      expect((await vault.entries()).single.note, isNull);
     });
 
     test('note: cifrate, aggiornate sul posto, cercabili', () async {
@@ -269,6 +323,61 @@ void main() {
       (await vault.entries(folderId: folder.id)).single.password,
       'segreto',
     );
+    await vault.close();
+    await dir.delete(recursive: true);
+  });
+
+  test('aggiornamento dalla versione 2: arrivano le note', () async {
+    final dir = await Directory.systemTemp.createTemp('securevault_test');
+    final path = '${dir.path}/v2.db';
+    final key = generateMasterKey();
+    final old = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 2,
+        onCreate: (db, _) async {
+          for (final sql in [
+            'CREATE TABLE folders (id TEXT PRIMARY KEY, name TEXT NOT NULL, '
+                'created_at INTEGER NOT NULL)',
+            'CREATE TABLE entries (id TEXT PRIMARY KEY, site_name TEXT NOT '
+                'NULL, username TEXT NOT NULL, encrypted_password TEXT NOT '
+                'NULL, folder_id TEXT, created_at INTEGER NOT NULL, '
+                'updated_at INTEGER NOT NULL)',
+            'CREATE TABLE notes (id TEXT PRIMARY KEY, encrypted_content TEXT '
+                'NOT NULL, folder_id TEXT, created_at INTEGER NOT NULL, '
+                'updated_at INTEGER NOT NULL)',
+            "INSERT INTO folders VALUES ('f', 'Lavoro', 1)",
+          ]) {
+            await db.execute(sql);
+          }
+          await db.insert('entries', {
+            'id': '1',
+            'site_name': 'Google',
+            'username': 'u',
+            'encrypted_password': encryptText('segreto', key),
+            'folder_id': 'f',
+            'created_at': 1,
+            'updated_at': 1,
+          });
+        },
+      ),
+    );
+    await old.close();
+
+    final vault = VaultRepository(
+      masterKey: () => key,
+      factory: databaseFactoryFfi,
+      path: path,
+    );
+    final entry = (await vault.entries()).single;
+    expect((entry.password, entry.note), ('segreto', null));
+    await vault.updateEntry('1', (
+      siteName: 'Google',
+      username: 'u',
+      password: 'segreto',
+      note: (text: 'ciao', delta: null),
+    ), 'f');
+    expect((await vault.entries()).single.note!.text, 'ciao');
     await vault.close();
     await dir.delete(recursive: true);
   });

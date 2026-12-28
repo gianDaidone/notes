@@ -78,6 +78,13 @@ Uint8List _aesCbc(bool encrypt, Uint8List data, Uint8List key, Uint8List iv) {
     PKCS7Padding(),
     CBCBlockCipher(AESEngine()),
   );
+  if (encrypt && data.isEmpty) {
+    // PaddedBlockCipherImpl non accetta un testo vuoto: il risultato è un
+    // blocco di solo padding.
+    final cbc = CBCBlockCipher(AESEngine())
+      ..init(true, ParametersWithIV(KeyParameter(key), iv));
+    return cbc.process(Uint8List(16)..fillRange(0, 16, 16));
+  }
   cipher.init(
     encrypt,
     PaddedBlockCipherParameters(ParametersWithIV(KeyParameter(key), iv), null),
@@ -106,7 +113,7 @@ String encryptText(String plaintext, String masterKeyHex) {
 /// Restituisce null se la chiave è sbagliata o i dati sono corrotti.
 String? decryptText(String blob, String masterKeyHex) {
   final out = _tryDecrypt(blob, masterKeyHex, base64.decode);
-  if (out == null || out.isEmpty) return null;
+  if (out == null) return null;
   try {
     return utf8.decode(out);
   } on FormatException {

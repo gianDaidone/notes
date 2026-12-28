@@ -11,7 +11,8 @@ import 'crypto.dart';
 //  - mac: HMAC-SHA256 di data, per riconoscere un file rovinato o modificato
 
 const _format = 'securevault-backup';
-const _version = 1;
+// 2: le password hanno una nota, che la versione 1 perderebbe in silenzio.
+const _version = 2;
 
 enum BackupProblem { notABackup, newerVersion, damaged }
 

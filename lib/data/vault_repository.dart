@@ -29,12 +29,16 @@ class VaultRepository extends ChangeNotifier {
     return f.openDatabase(
       path ?? p.join(await f.getDatabasesPath(), 'securevault.db'),
       options: OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         onCreate: (db, _) async {
           await _createV1(db);
           await _upgradeToV2(db);
+          await _upgradeToV3(db);
         },
-        onUpgrade: (db, _, _) => _upgradeToV2(db),
+        onUpgrade: (db, from, _) async {
+          if (from < 2) await _upgradeToV2(db);
+          await _upgradeToV3(db);
+        },
       ),
     );
   }
@@ -73,6 +77,10 @@ class VaultRepository extends ChangeNotifier {
     });
     await db.update('entries', {'folder_id': id}, where: 'folder_id IS NULL');
   }
+
+  /// Aggiunge la nota alle password.
+  static Future<void> _upgradeToV3(Database db) =>
+      db.execute('ALTER TABLE entries ADD COLUMN encrypted_note TEXT');
 
   Future<void> close() async => (await _db)?.close();
 
@@ -222,6 +230,13 @@ class VaultRepository extends ChangeNotifier {
     'site_name': item.siteName.trim(),
     'username': item.username.trim(),
     'encrypted_password': encryptText(item.password, key),
+    'encrypted_note': switch (item.note) {
+      null => null,
+      (:final text, :final delta) => encryptText(
+        jsonEncode({'text': text, 'delta': delta}),
+        key,
+      ),
+    },
     'folder_id': folderId,
   };
 
@@ -233,7 +248,18 @@ class VaultRepository extends ChangeNotifier {
       siteName: row['site_name']! as String,
       username: row['username']! as String,
       password: password,
+      note: _toEntryNote(row['encrypted_note']),
       folderId: row['folder_id'] as String?,
+    );
+  }
+
+  EntryNote? _toEntryNote(Object? blob) {
+    final content = blob == null ? null : _decrypt(blob);
+    if (content == null) return null;
+    final json = jsonDecode(content) as Map<String, dynamic>;
+    return (
+      text: json['text'] as String,
+      delta: json['delta'] as List<dynamic>?,
     );
   }
 
@@ -317,7 +343,16 @@ class VaultRepository extends ChangeNotifier {
       'entries': [
         for (final row in entries)
           if (_decrypt(row['encrypted_password']) case final password?)
-            {...row, 'password': password}..remove('encrypted_password'),
+            {
+                ...row,
+                'password': password,
+                'note': switch (row['encrypted_note']) {
+                  null => null,
+                  final blob => _decrypt(blob),
+                },
+              }
+              ..remove('encrypted_password')
+              ..remove('encrypted_note'),
       ],
       'notes': [
         for (final row in notes)
@@ -367,10 +402,11 @@ class VaultRepository extends ChangeNotifier {
       }
 
       /// Inserisce le righe mancanti di una tabella e dice quante sono.
+      /// [secrets] associa i campi in chiaro del backup alle colonne cifrate;
+      /// solo il primo è obbligatorio.
       Future<int> merge(
         String table,
-        String plain,
-        String encrypted,
+        Map<String, String> secrets,
         List<String> columns,
         Future<String?> Function(String? folderId) resolveFolder,
       ) async {
@@ -379,29 +415,48 @@ class VaultRepository extends ChangeNotifier {
         String signature(
           Object? scope,
           Map<String, Object?> row,
-          String text,
-        ) => jsonEncode([scope, for (final c in columns) row[c], text]);
+          List<String?> texts,
+        ) => jsonEncode([scope, for (final c in columns) row[c], texts]);
         for (final row in await txn.query(table)) {
           ids.add(row['id']! as String);
-          final text = decryptText(row[encrypted]! as String, key);
-          if (text == null) continue;
-          seen
-            ..add(signature(['id', row['id']], row, text))
-            ..add(signature(['folder', row['folder_id']], row, text));
+          final texts = [
+            for (final column in secrets.values)
+              switch (row[column]) {
+                final String blob => decryptText(blob, key),
+                _ => null,
+              },
+          ];
+          if (texts.first == null) continue;
+          // La seconda firma è senza i campi facoltativi: se al backup manca
+          // solo la nota, qui non c'è niente da recuperare.
+          for (final t in [
+            texts,
+            [texts.first, for (final _ in texts.skip(1)) null],
+          ]) {
+            seen
+              ..add(signature(['id', row['id']], row, t))
+              ..add(signature(['folder', row['folder_id']], row, t));
+          }
         }
         var count = 0;
         for (final row in rows(table)) {
           final id = row['id'] as String;
-          final text = row[plain] as String;
+          final texts = [
+            for (final field in secrets.keys) row[field] as String?,
+          ];
           final folderId = await resolveFolder(row['folder_id'] as String?);
-          if (seen.contains(signature(['id', id], row, text)) ||
-              seen.contains(signature(['folder', folderId], row, text))) {
+          if (seen.contains(signature(['id', id], row, texts)) ||
+              seen.contains(signature(['folder', folderId], row, texts))) {
             continue;
           }
           await txn.insert(table, {
             'id': ids.add(id) ? id : generateId(),
             for (final c in columns) c: row[c],
-            encrypted: encryptText(text, key),
+            for (final (i, column) in secrets.values.indexed)
+              column: switch (texts[i]) {
+                null => null,
+                final text => encryptText(text, key),
+              },
             'folder_id': folderId,
             'created_at': row['created_at'],
             'updated_at': row['updated_at'],
@@ -412,14 +467,15 @@ class VaultRepository extends ChangeNotifier {
       }
 
       return (
-        passwords: await merge('entries', 'password', 'encrypted_password', [
-          'site_name',
-          'username',
-        ], (id) async => byId[id] ?? await folderNamed('Senza cartella')),
+        passwords: await merge(
+          'entries',
+          {'password': 'encrypted_password', 'note': 'encrypted_note'},
+          ['site_name', 'username'],
+          (id) async => byId[id] ?? await folderNamed('Senza cartella'),
+        ),
         notes: await merge(
           'notes',
-          'content',
-          'encrypted_content',
+          {'content': 'encrypted_content'},
           const [],
           (id) async => byId[id],
         ),

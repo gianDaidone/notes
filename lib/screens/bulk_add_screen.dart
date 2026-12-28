@@ -20,13 +20,13 @@ class BulkAddScreen extends StatefulWidget {
 
 class _BulkAddScreenState extends State<BulkAddScreen> {
   final _text = TextEditingController();
-  BulkResult _result = parseBulk('');
+  List<Credentials> _items = const [];
   bool _saving = false;
 
   @override
   void initState() {
     super.initState();
-    _text.addListener(() => setState(() => _result = parseBulk(_text.text)));
+    _text.addListener(() => setState(() => _items = parseBulk(_text.text)));
   }
 
   @override
@@ -49,7 +49,7 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
   }
 
   Future<void> _save() async {
-    final items = _result.items;
+    final items = _items;
     setState(() => _saving = true);
     try {
       await AppScope.of(context).vault.addEntries(items, widget.folder.id);
@@ -68,9 +68,18 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
     }
   }
 
+  /// Mostra come è stata letta la voce, così un errore si nota subito.
+  String _summary(Credentials item) => [
+    [
+      if (item.username.isEmpty) 'Senza username' else item.username,
+      if (item.password.isEmpty) 'senza password',
+    ].join(', '),
+    if (item.note case final note?) 'Nota: ${note.text.replaceAll('\n', ' ')}',
+  ].join('\n');
+
   @override
   Widget build(BuildContext context) {
-    final (:items, :errors) = _result;
+    final items = _items;
     final muted = context.colors.onSurfaceVariant;
     return Scaffold(
       appBar: AppBar(
@@ -94,8 +103,11 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
                     child: Text(
-                      'Scrivi sito, username e password su tre righe. Lascia '
-                      'una riga vuota prima della password successiva.',
+                      'Per ogni password scrivi, una riga ciascuno: sito, '
+                      'username e password. Se un dato manca, lascia la sua '
+                      'riga vuota. Sotto puoi aggiungere una nota, anche su '
+                      'più righe. Poi lascia una riga vuota e passa alla '
+                      'password successiva.',
                       style: context.text.bodyMedium!.copyWith(color: muted),
                     ),
                   ),
@@ -113,7 +125,8 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
                         style: context.text.bodyLarge,
                         decoration: InputDecoration.collapsed(
                           hintText:
-                              'Google\nmario@email.com\nlaMiaPassword\n\n'
+                              'Google\nmario@email.com\nlaMiaPassword\n'
+                              'Account di lavoro\n\n'
                               'Netflix\nmario@email.com\naltraPassword',
                           hintStyle: context.text.bodyLarge!.copyWith(
                             color: muted.withValues(alpha: 0.6),
@@ -122,26 +135,6 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
                       ),
                     ),
                   ),
-                  if (errors.isNotEmpty) ...[
-                    const SizedBox(height: 16),
-                    const GroupTitle('Da correggere'),
-                    Group(
-                      children: [
-                        for (final e in errors)
-                          ItemRow(
-                            leading: Icon(
-                              Icons.error_outline_rounded,
-                              color: context.colors.error,
-                            ),
-                            title: e.text,
-                            subtitle:
-                                'Riga ${e.line}: servono 3 righe, qui '
-                                '${e.lineCount == 1 ? 'ce n\'è 1' : 'ce ne sono ${e.lineCount}'}.',
-                            subtitleLines: 2,
-                          ),
-                      ],
-                    ),
-                  ],
                   if (items.isNotEmpty) ...[
                     const SizedBox(height: 16),
                     const GroupTitle('Riconosciute'),
@@ -151,7 +144,8 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
                           ItemRow(
                             leading: Mark.password(item.siteName),
                             title: item.siteName,
-                            subtitle: item.username,
+                            subtitle: _summary(item),
+                            subtitleLines: 2,
                           ),
                       ],
                     ),
@@ -164,9 +158,7 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
               child: SizedBox(
                 width: double.infinity,
                 child: FilledButton(
-                  onPressed: _saving || items.isEmpty || errors.isNotEmpty
-                      ? null
-                      : _save,
+                  onPressed: _saving || items.isEmpty ? null : _save,
                   child: Text(
                     items.isEmpty
                         ? 'Aggiungi password'

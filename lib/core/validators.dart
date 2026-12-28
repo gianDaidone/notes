@@ -13,15 +13,3 @@ String? validatePin(String pin) {
   }
   return null;
 }
-
-typedef EntryErrors = ({String? siteName, String? username, String? password});
-
-EntryErrors validateEntry({
-  required String siteName,
-  required String username,
-  required String password,
-}) => (
-  siteName: siteName.trim().isEmpty ? 'Nome sito obbligatorio' : null,
-  username: username.trim().isEmpty ? 'Username o email obbligatorio' : null,
-  password: password.trim().isEmpty ? 'Password obbligatoria' : null,
-);

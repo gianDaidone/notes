@@ -22,6 +22,10 @@ class Folder {
         ].join(', ');
 }
 
+/// Nota di una password. [delta] è il contenuto formattato (Quill Delta), null
+/// se è solo testo.
+typedef EntryNote = ({String text, List<dynamic>? delta});
+
 /// Voce con la password in chiaro: vive solo in memoria.
 class Entry {
   const Entry({
@@ -29,6 +33,7 @@ class Entry {
     required this.siteName,
     required this.username,
     required this.password,
+    this.note,
     required this.folderId,
   });
 
@@ -36,6 +41,9 @@ class Entry {
   final String siteName;
   final String username;
   final String password;
+
+  /// Si vede solo aprendo la password: elenchi e ricerca non la usano.
+  final EntryNote? note;
   final String? folderId;
 
   bool matches(String query) =>

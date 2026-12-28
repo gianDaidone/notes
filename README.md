@@ -19,12 +19,25 @@ python tool/make_icons.py    # rigenera l'icona (richiede Pillow)
 
 ## Più password insieme
 
-Tre righe per password (sito, username, password) e una riga vuota fra l'una e
-l'altra. Gli spazi a inizio e fine riga vengono tolti.
+Conta la posizione delle righe:
+
+```
+sito
+username o email
+password
+nota, anche
+su più righe
+
+sito successivo
+```
+
+Username e password mancanti si indicano con una riga vuota; la nota è
+facoltativa e finisce alla prima riga vuota. Gli spazi a inizio e fine riga
+vengono tolti.
 
 ## Sicurezza
 
-- Password e note (titolo compreso) sono cifrate con AES-256-CBC usando una
+- Password, note delle password e note (titolo compreso) sono cifrate con AES-256-CBC usando una
   master key casuale. Nomi dei siti, username e nomi delle cartelle non sono
   cifrati.
 - La master key è cifrata con una chiave derivata dal PIN (PBKDF2-SHA256,
@@ -45,12 +58,23 @@ l'altra. Gli spazi a inizio e fine riga vengono tolti.
 
 Impostazioni → Backup crea un file `.backup` cifrato con AES-256 e controllato
 con HMAC-SHA256, da salvare con il selettore di sistema. I servizi cloud sono
-esclusi dalla scelta e l'app non ha il permesso di usare internet. Il file si
+esclusi dalla scelta e l'app non invia dati a nessuno. Il file si
 apre solo con il codice di recupero attivo quando è stato creato. Il ripristino
 aggiunge ciò che manca e non sovrascrive nulla. Per ora solo su Android.
 
 Le copie automatiche di Android (cloud e passaggio fra telefoni) sono
 disattivate.
+
+## Aggiornamenti
+
+Impostazioni → Aggiorna app cerca l'ultima release di questa repository e la
+scarica direttamente nell'installatore di Android, senza salvare l'APK. È
+l'unico uso di internet, solo quando si tocca il tasto. L'APK deve avere
+l'impronta SHA-256 indicata da GitHub e la stessa firma dell'app installata;
+Android chiede conferma prima di installare.
+
+Ogni release deve avere un tag come `v1.4.0`, uguale alla versione in
+`pubspec.yaml`, e un solo APK allegato.
 
 ## Firma
 
